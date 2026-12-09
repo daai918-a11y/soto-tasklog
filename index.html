@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="外用ログ">
+<meta name="theme-color" content="#1f2933">
+<title>外用タスクログ</title>
+<style>
+  :root{--bg:#f5f6f8;--card:#fff;--ink:#1f2933;--sub:#6b7785;--line:#e3e7ec;--run:#d93b3b;--ok:#2f9e5b}
+  @media (prefers-color-scheme: dark){:root{--bg:#14181d;--card:#1d232a;--ink:#e8edf2;--sub:#9aa6b2;--line:#2c343d}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;font-size:16px;padding-bottom:calc(150px + env(safe-area-inset-bottom))}
+  header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
+  .row{display:flex;align-items:center;gap:8px}
+  button{font-size:15px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 12px}
+  .primary{background:var(--ink);color:var(--card);border:0;font-weight:700}
+  .danger{background:var(--run);color:#fff;border:0}
+  .d{flex:1;text-align:center;font-weight:700}
+  .stats{display:flex;justify-content:space-between;margin-top:6px;font-size:14px;color:var(--sub)}
+  .stats b{color:var(--ink);font-size:17px}
+  .runbar{margin-top:8px;border-radius:10px;padding:8px 10px;background:var(--run);color:#fff;display:none}
+  .runbar.on{display:flex}.runbar .t{flex:1;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .runbar button{background:#fff;color:var(--run);border:0;font-weight:700}
+  main{padding:8px 10px;max-width:720px;margin:0 auto}
+  .task{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:10px;margin:5px 0;padding:9px 10px}
+  .task.done{opacity:.6}.task.running{outline:2px solid var(--run)}
+  .btn{width:44px;height:44px;flex:none;border-radius:50%;border:2px solid var(--line);font-weight:700;padding:0}
+  .task.running .btn{background:var(--run);border-color:var(--run);color:#fff}
+  .info{flex:1;min-width:0}.title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .meta{font-size:13px;color:var(--sub);margin-top:2px}.over{color:var(--run);font-weight:700}
+  .note{font-size:13px;color:var(--sub);margin:6px 2px}
+  .banner{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0;font-size:14px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chips button{padding:6px 10px;font-size:14px}
+  footer{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom));z-index:5}
+  input,textarea{font-size:16px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+  footer input[type=text]{flex:1;min-width:0} footer input[type=number]{width:70px} footer .row+.row{margin-top:6px}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:20}
+  .modal.on{display:flex}
+  .sheet{background:var(--card);width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:16px 14px calc(16px + env(safe-area-inset-bottom));max-height:90vh;overflow:auto}
+  .sheet h3{margin:0 0 10px}.field{margin:8px 0}.field label{display:block;font-size:13px;color:var(--sub);margin-bottom:3px}.field input{width:100%}
+  .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  textarea{width:100%}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <button onclick="shiftDay(-1)">◀</button><button onclick="goToday()">今日</button>
+    <div class="d"><span id="dayLabel"></span><br><span id="devLabel" onclick="renameDev()" style="font-size:12px;font-weight:400;color:var(--sub)"></span></div>
+    <button onclick="shiftDay(1)">▶</button>
+  </div>
+  <div class="stats"><span>現在 <b id="clock">--:--</b></span><span>残り <b id="remain">0</b>分</span><span>終了予定 <b id="finish">--:--</b></span></div>
+  <div class="runbar row" id="runbar"><div class="t" id="runTitle"></div><div id="runEl"></div><button onclick="stopRunning()">終了</button></div>
+</header>
+<main>
+  <div id="pending"></div>
+  <div id="list"></div>
+  <div class="note">よく使うタスク（押すと今日に追加）</div>
+  <div class="chips" id="chips"></div>
+  <div class="btns">
+    <button class="primary" onclick="openExport()">家のタスクログへ書き出す</button>
+    <button onclick="openBackup()">控えを取る</button>
+  </div>
+  <div class="note">この画面は電波がなくても使えます。記録はこの機器の中に保存されます。家に戻ったら「書き出す」でコピーし、Macのタスクログの「まとめて入力」に貼り付けます。</div>
+</main>
+<footer>
+  <div class="row"><input type="text" id="newTitle" placeholder="タスクを追加" enterkeyhint="done"><input type="number" id="newEst" value="15" min="0" inputmode="numeric"><span style="font-size:13px;color:var(--sub)">分</span></div>
+  <div class="row" style="justify-content:flex-end"><button onclick="addTask(true)">追加してすぐ開始</button><button class="primary" onclick="addTask(false)">追加</button></div>
+</footer>
+<div class="modal" id="modal" onclick="if(event.target===this)closeModal()"><div class="sheet" id="sheet"></div></div>
+<script>
+var KEY='sotoTasklog.v1', DAY0=270, WD=['日','月','火','水','木','金','土'];
+var S={days:{},names:{},exported:{},seq:1}, MEM=false, DAY=null;
+function $(i){return document.getElementById(i)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function devName(){if(S.dev)return S.dev;var u=navigator.userAgent;if(/iPhone/.test(u))return 'iPhone';if(/iPad/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1))return 'iPad';return 'この機器'}
+function renameDev(){var n=prompt('この機器の呼び名（書き出しのときに表示されます）',devName());if(n&&n.trim()){S.dev=n.trim().slice(0,12);saveS();render()}}
+function loadS(){try{var t=localStorage.getItem(KEY);if(t){var o=JSON.parse(t);if(o&&o.days)S=o}}catch(e){MEM=true}}
+function saveS(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){MEM=true}}
+function p2(n){return String(n).padStart(2,'0')}
+function ymd(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
+function today(){return ymd(new Date(Date.now()-DAY0*60000))}
+function addDays(s,n){var d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return ymd(d)}
+function fmtDay(s){var d=new Date(s+'T12:00:00');return (d.getMonth()+1)+'月'+d.getDate()+'日（'+WD[d.getDay()]+'）'}
+function hm(ms){var d=new Date(ms);return p2(d.getHours())+':'+p2(d.getMinutes())}
+function mins(a,b){return Math.round((b-a)/60000)}
+function tasks(day){return S.days[day]||(S.days[day]=[])}
+function running(){for(var d in S.days){for(var i=0;i<S.days[d].length;i++){var t=S.days[d][i];if(t.s&&!t.e)return t}}return null}
+function find(id){for(var d in S.days){for(var i=0;i<S.days[d].length;i++)if(S.days[d][i].id===id)return S.days[d][i]}return null}
+function ordered(){var ts=tasks(DAY);var done=ts.filter(function(t){return t.e}).sort(function(a,b){return a.s-b.s});
+  return done.concat(ts.filter(function(t){return t.s&&!t.e}),ts.filter(function(t){return !t.s}))}
+function forecast(){var isT=DAY===today(),cur=isT?Date.now():null,rem=0,ends={};
+  var ts=tasks(DAY).filter(function(t){return !t.e});ts.sort(function(a,b){return (b.s?1:0)-(a.s?1:0)});
+  ts.forEach(function(t){var left=t.s?Math.max(0,t.est-mins(t.s,Date.now())):t.est;rem+=left;if(cur!==null){cur+=left*60000;ends[t.id]=cur}});
+  return {rem:rem,fin:cur,ends:ends}}
+function render(){
+  $('dayLabel').textContent=fmtDay(DAY)+(DAY===today()?'':(DAY<today()?' 過去':' 予定'));
+  $('devLabel').textContent=devName()+' の記録';
+  var fc=forecast(),h='';
+  ordered().forEach(function(t){
+    var run=t.s&&!t.e,done=!!t.e,meta='見積 '+t.est+'分';
+    if(done){var a=mins(t.s,t.e);meta=hm(t.s)+'–'+hm(t.e)+'・実績 <span class="'+(a>t.est?'over':'')+'">'+a+'分</span>／見積 '+t.est+'分'}
+    else if(run)meta=hm(t.s)+' 開始・<span class="el" data-s="'+t.s+'" data-est="'+t.est+'"></span>';
+    else if(fc.ends[t.id])meta+='・終了予定 '+hm(fc.ends[t.id]);
+    h+='<div class="task '+(done?'done ':'')+(run?'running':'')+'"><button class="btn" onclick="toggle('+t.id+')">'+(done?'✓':run?'■':'▶')+'</button><div class="info" onclick="edit('+t.id+')"><div class="title">'+esc(t.title)+'</div><div class="meta">'+meta+'</div></div></div>'});
+  $('list').innerHTML=h||'<div class="note" style="text-align:center;padding:24px 0">タスクがありません。下の欄から追加してください。</div>';
+  var names=Object.keys(S.names).sort(function(a,b){return S.names[b].n-S.names[a].n}).slice(0,24);
+  $('chips').innerHTML=names.map(function(n,i){return '<button onclick="addNamed('+i+')">'+esc(n)+'</button>'}).join('')||'<span class="note">一度使った名前が、ここに並びます。</span>';
+  window._names=names;
+  var pendLabel=devName();var pend=Object.keys(S.days).filter(function(d){return d<today()&&!S.exported[d]&&S.days[d].some(function(t){return t.e})}).sort();
+  $('pending').innerHTML=(MEM?'<div class="banner" style="color:var(--run)">この機器では保存ができない設定になっています。画面を閉じると記録が消えます。</div>':'')+
+    (pend.length?'<div class="banner">'+esc(pendLabel)+' に、まだ書き出していない日が '+pend.length+'日 あります：'+pend.map(function(d){return '<button onclick="DAY=\''+d+'\';render()">'+fmtDay(d)+'</button>'}).join(' ')+'</div>':'');
+  tick()}
+function tick(){$('clock').textContent=hm(Date.now());var fc=forecast();$('remain').textContent=fc.rem;$('finish').textContent=fc.fin?hm(fc.fin):'--:--';
+  var r=running();if(r){$('runbar').classList.add('on');$('runTitle').textContent=r.title;$('runEl').textContent=mins(r.s,Date.now())+'分／'+r.est+'分'}else $('runbar').classList.remove('on');
+  var els=document.querySelectorAll('.el');for(var i=0;i<els.length;i++){var e=mins(+els[i].dataset.s,Date.now()),est=+els[i].dataset.est;els[i].innerHTML='経過 <span class="'+(e>est?'over':'')+'">'+e+'分</span>／見積 '+est+'分'}
+  if(window._today&&window._today!==today()){if(DAY===window._today)DAY=today();render()}window._today=today()}
+function remember(title,est){var n=S.names[title]||(S.names[title]={n:0,est:est});n.n++;n.est=est}
+function addTask(start){var title=$('newTitle').value.trim();if(!title){$('newTitle').focus();return}
+  var est=Math.max(0,parseInt($('newEst').value,10)||0);var day=start?today():DAY;if(start)DAY=day;
+  var t={id:S.seq++,title:title,est:est,s:null,e:null};tasks(day).push(t);remember(title,est);
+  if(start){stopRunning(true);t.s=Date.now()}$('newTitle').value='';saveS();render()}
+function addNamed(i){var n=window._names[i];tasks(DAY).push({id:S.seq++,title:n,est:S.names[n].est,s:null,e:null});S.names[n].n++;saveS();render()}
+function stopRunning(quiet){var r=running();if(r){r.e=Date.now()}if(!quiet){saveS();render()}}
+function toggle(id){var t=find(id);if(t.e)return edit(id);if(t.s){t.e=Date.now()}else{var r=running();
+  if(r&&!confirm('実行中の「'+r.title+'」を終了して、こちらを開始しますか？'))return;if(r)r.e=Date.now();t.s=Date.now()}saveS();render()}
+function shiftDay(n){DAY=addDays(DAY,n);render()} function goToday(){DAY=today();render()}
+function openModal(h){$('sheet').innerHTML=h;$('modal').classList.add('on')} function closeModal(){$('modal').classList.remove('on')}
+function dayOf(id){for(var d in S.days)if(S.days[d].some(function(t){return t.id===id}))return d}
+function toMs(day,hhmm){var p=hhmm.split(':'),m=(+p[0])*60+(+p[1]);var d=new Date((m<DAY0?addDays(day,1):day)+'T00:00:00');d.setHours(+p[0],+p[1],0,0);return d.getTime()}
+function edit(id){var t=find(id);openModal('<h3>タスクの編集</h3><div class="field"><label>名前</label><input type="text" id="eT" value="'+esc(t.title)+'"></div>'+
+  '<div class="row"><div class="field" style="flex:1"><label>見積（分）</label><input type="number" id="eE" value="'+t.est+'" inputmode="numeric"></div>'+
+  '<div class="field" style="flex:1"><label>開始</label><input type="time" id="eS" value="'+(t.s?hm(t.s):'')+'"></div><div class="field" style="flex:1"><label>終了</label><input type="time" id="eN" value="'+(t.e?hm(t.e):'')+'"></div></div>'+
+  '<div class="btns"><button class="primary" onclick="saveEdit('+id+')">保存</button><button class="danger" onclick="if(confirm(\'削除しますか？\'))delTask('+id+')">削除</button><button onclick="closeModal()">閉じる</button></div><div class="note" id="eMsg">開始・終了の時刻を直すと、押し忘れを修正できます。</div>')}
+function saveEdit(id){var t=find(id),day=dayOf(id),s=$('eS').value,e=$('eN').value;var ns=s?toMs(day,s):null,ne=(s&&e)?toMs(day,e):null;
+  if(ns&&ne&&ne<ns){$('eMsg').textContent='終了時刻が開始時刻より前になっています。';$('eMsg').style.color='var(--run)';return}
+  t.title=$('eT').value.trim()||t.title;t.est=Math.max(0,parseInt($('eE').value,10)||0);t.s=ns;t.e=ne;saveS();closeModal();render()}
+function delTask(id){var d=dayOf(id);S.days[d]=S.days[d].filter(function(t){return t.id!==id});saveS();closeModal();render()}
+function exportText(day){return tasks(day).filter(function(t){return t.s&&t.e&&t.e>t.s&&mins(t.s,t.e)>=1}).sort(function(a,b){return a.s-b.s}).map(function(t){return hm(t.s)+'-'+hm(t.e)+' '+t.title}).join('\n')}
+function openExport(){var txt=exportText(DAY);openModal('<h3>'+esc(devName())+' の書き出し（'+fmtDay(DAY)+'）</h3>'+(txt?'<div class="note">「コピー」を押し、Macのタスクログで同じ日を開いて「まとめて入力」に貼り付けます。1分未満の記録は入りません。ほかの機器でも同じ日に記録したときは、その機器からも書き出してください。</div><textarea id="xT" rows="9" readonly>'+esc(txt)+'</textarea><div class="btns"><button class="primary" onclick="copyText(\'xT\',true)">コピー</button><button onclick="closeModal()">閉じる</button></div><div class="note" id="xMsg"></div>':'<div class="note">この日には、終わった記録がありません。</div><div class="btns"><button onclick="closeModal()">閉じる</button></div>'))}
+function copyText(id,mark){var el=$(id),done=function(){$('xMsg').textContent='コピーしました。'+(mark?'この日は「書き出し済み」にしました。':'');if(mark){S.exported[DAY]=Date.now();saveS();render()}};
+  var fb=function(){el.removeAttribute('readonly');el.select();el.setSelectionRange(0,99999);var ok=false;try{ok=document.execCommand('copy')}catch(e){}el.setAttribute('readonly','');if(ok)done();else $('xMsg').textContent='自動でコピーできませんでした。文字を長押しして、すべてを選択してコピーしてください。'};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(el.value).then(done,fb);else fb()}
+function openBackup(){openModal('<h3>控えを取る</h3><div class="note">この機器の中の全記録です。コピーしてメモなどに貼っておくと、機器を替えるときの控えになります。</div><textarea id="bT" rows="8" readonly>'+esc(JSON.stringify(S))+'</textarea><div class="btns"><button class="primary" onclick="copyText(\'bT\',false)">コピー</button><button onclick="closeModal()">閉じる</button></div><div class="note" id="xMsg"></div>')}
+loadS();DAY=today();window._today=DAY;render();setInterval(tick,1000);
+$('newTitle').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)addTask(false)});
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){})}
+</script>
+</body>
+</html>

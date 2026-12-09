@@ -1,0 +1,10 @@
+{
+  "name": "外用タスクログ",
+  "short_name": "外用ログ",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f6f8",
+  "theme_color": "#1f2933"
+}
