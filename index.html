@@ -105,7 +105,7 @@ function render(){
     if(done){var a=mins(t.s,t.e);meta=hm(t.s)+'–'+hm(t.e)+'・実績 <span class="'+(a>t.est?'over':'')+'">'+a+'分</span>／見積 '+t.est+'分'}
     else if(run)meta=hm(t.s)+' 開始・<span class="el" data-s="'+t.s+'" data-est="'+t.est+'"></span>';
     else if(fc.ends[t.id])meta+='・終了予定 '+hm(fc.ends[t.id]);
-    h+='<div class="task '+(done?'done ':'')+(run?'running':'')+'"><button class="btn" onclick="toggle('+t.id+')">'+(done?'✓':run?'■':'▶')+'</button><div class="info" onclick="edit('+t.id+')"><div class="title">'+esc(t.title)+'</div><div class="meta">'+meta+'</div></div></div>'});
+    h+='<div class="task '+(done?'done ':'')+(run?'running':'')+'"><button class="btn" onclick="toggle('+t.id+')">'+(done?'✓':run?'■':'▶')+'</button><div class="info" onclick="edit('+t.id+')"><div class="title">'+esc(t.title)+'</div><div class="meta">'+meta+'</div>'+(t.memo?'<div class="meta">メモ：'+esc(t.memo)+'</div>':'')+'</div></div>'});
   $('list').innerHTML=h||'<div class="note" style="text-align:center;padding:24px 0">タスクがありません。下の欄から追加してください。</div>';
   var names=Object.keys(S.names).sort(function(a,b){return S.names[b].n-S.names[a].n}).slice(0,24);
   $('chips').innerHTML=names.map(function(n,i){return '<button onclick="addNamed('+i+')">'+esc(n)+'</button>'}).join('')||'<span class="note">一度使った名前が、ここに並びます。</span>';
@@ -124,8 +124,10 @@ function addTask(start){var title=$('newTitle').value.trim();if(!title){$('newTi
   var t={id:S.seq++,title:title,est:est,s:null,e:null};tasks(day).push(t);remember(title,est);
   if(start){stopRunning(true);t.s=Date.now()}$('newTitle').value='';saveS();render()}
 function addNamed(i){var n=window._names[i];tasks(DAY).push({id:S.seq++,title:n,est:S.names[n].est,s:null,e:null});S.names[n].n++;saveS();render()}
-function stopRunning(quiet){var r=running();if(r){r.e=Date.now()}if(!quiet){saveS();render()}}
-function toggle(id){var t=find(id);if(t.e)return edit(id);if(t.s){t.e=Date.now()}else{var r=running();
+function stopRunning(quiet){var r=running();if(r){r.e=Date.now()}if(!quiet){saveS();render();if(r)askMemo(r.id)}}
+function askMemo(id){var t=find(id);if(!t)return;openModal('<h3>メモ（'+esc(t.title)+'）</h3><div class="note">終わったタスクのメモです。書かなくてもかまいません。キーボードのマイクで話して入れることもできます。</div><textarea id="mT" rows="4">'+esc(t.memo||'')+'</textarea><div class="btns"><button class="primary" onclick="saveMemo('+id+')">保存</button><button onclick="closeModal()">メモなし</button></div>')}
+function saveMemo(id){var t=find(id);if(t){t.memo=$('mT').value.replace(/\s+/g,' ').trim().slice(0,300);saveS()}closeModal();render()}
+function toggle(id){var t=find(id);if(t.e)return edit(id);if(t.s){t.e=Date.now();saveS();render();return askMemo(id)}else{var r=running();
   if(r&&!confirm('実行中の「'+r.title+'」を終了して、こちらを開始しますか？'))return;if(r)r.e=Date.now();t.s=Date.now()}saveS();render()}
 function shiftDay(n){DAY=addDays(DAY,n);render()} function goToday(){DAY=today();render()}
 function openModal(h){$('sheet').innerHTML=h;$('modal').classList.add('on')} function closeModal(){$('modal').classList.remove('on')}
@@ -134,12 +136,13 @@ function toMs(day,hhmm){var p=hhmm.split(':'),m=(+p[0])*60+(+p[1]);var d=new Dat
 function edit(id){var t=find(id);openModal('<h3>タスクの編集</h3><div class="field"><label>名前</label><input type="text" id="eT" value="'+esc(t.title)+'"></div>'+
   '<div class="row"><div class="field" style="flex:1"><label>見積（分）</label><input type="number" id="eE" value="'+t.est+'" inputmode="numeric"></div>'+
   '<div class="field" style="flex:1"><label>開始</label><input type="time" id="eS" value="'+(t.s?hm(t.s):'')+'"></div><div class="field" style="flex:1"><label>終了</label><input type="time" id="eN" value="'+(t.e?hm(t.e):'')+'"></div></div>'+
+  '<div class="field"><label>メモ</label><input type="text" id="eM" value="'+esc(t.memo||'')+'"></div>'+
   '<div class="btns"><button class="primary" onclick="saveEdit('+id+')">保存</button><button class="danger" onclick="if(confirm(\'削除しますか？\'))delTask('+id+')">削除</button><button onclick="closeModal()">閉じる</button></div><div class="note" id="eMsg">開始・終了の時刻を直すと、押し忘れを修正できます。</div>')}
 function saveEdit(id){var t=find(id),day=dayOf(id),s=$('eS').value,e=$('eN').value;var ns=s?toMs(day,s):null,ne=(s&&e)?toMs(day,e):null;
   if(ns&&ne&&ne<ns){$('eMsg').textContent='終了時刻が開始時刻より前になっています。';$('eMsg').style.color='var(--run)';return}
-  t.title=$('eT').value.trim()||t.title;t.est=Math.max(0,parseInt($('eE').value,10)||0);t.s=ns;t.e=ne;saveS();closeModal();render()}
+  t.title=$('eT').value.trim()||t.title;t.est=Math.max(0,parseInt($('eE').value,10)||0);t.s=ns;t.e=ne;t.memo=$('eM').value.replace(/\s+/g,' ').trim().slice(0,300);saveS();closeModal();render()}
 function delTask(id){var d=dayOf(id);S.days[d]=S.days[d].filter(function(t){return t.id!==id});saveS();closeModal();render()}
-function exportText(day){return tasks(day).filter(function(t){return t.s&&t.e&&t.e>t.s&&mins(t.s,t.e)>=1}).sort(function(a,b){return a.s-b.s}).map(function(t){return hm(t.s)+'-'+hm(t.e)+' '+t.title}).join('\n')}
+function exportText(day){return tasks(day).filter(function(t){return t.s&&t.e&&t.e>t.s&&mins(t.s,t.e)>=1}).sort(function(a,b){return a.s-b.s}).map(function(t){return hm(t.s)+'-'+hm(t.e)+' '+t.title+(t.memo?' ｜'+t.memo:'')}).join('\n')}
 function openExport(){var txt=exportText(DAY);openModal('<h3>'+esc(devName())+' の書き出し（'+fmtDay(DAY)+'）</h3>'+(txt?'<div class="note">「コピー」を押し、Macのタスクログで同じ日を開いて「まとめて入力」に貼り付けます。1分未満の記録は入りません。ほかの機器でも同じ日に記録したときは、その機器からも書き出してください。</div><textarea id="xT" rows="9" readonly>'+esc(txt)+'</textarea><div class="btns"><button class="primary" onclick="copyText(\'xT\',true)">コピー</button><button onclick="closeModal()">閉じる</button></div><div class="note" id="xMsg"></div>':'<div class="note">この日には、終わった記録がありません。</div><div class="btns"><button onclick="closeModal()">閉じる</button></div>'))}
 function copyText(id,mark){var el=$(id),done=function(){$('xMsg').textContent='コピーしました。'+(mark?'この日は「書き出し済み」にしました。':'');if(mark){S.exported[DAY]=Date.now();saveS();render()}};
   var fb=function(){el.removeAttribute('readonly');el.select();el.setSelectionRange(0,99999);var ok=false;try{ok=document.execCommand('copy')}catch(e){}el.setAttribute('readonly','');if(ok)done();else $('xMsg').textContent='自動でコピーできませんでした。文字を長押しして、すべてを選択してコピーしてください。'};
