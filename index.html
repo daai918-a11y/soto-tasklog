@@ -61,6 +61,7 @@
   <div class="note">よく使うタスク（押すと今日に追加）</div>
   <div class="chips" id="chips"></div>
   <div class="btns">
+    <button onclick="openAnzan()">暗算をする（記録は自動でここに入ります）</button>
     <button class="primary" onclick="openExport()">家のタスクログへ書き出す</button>
     <button onclick="openBackup()">控えを取る</button>
   </div>
@@ -151,6 +152,15 @@ function openBackup(){openModal('<h3>控えを取る</h3><div class="note">こ�
 loadS();DAY=today();window._today=DAY;render();setInterval(tick,1000);
 $('newTitle').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)addTask(false)});
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){})}
+/* 暗算アプリをこの画面の中で開く。同じ保存場所を使うので、終わった記録が自動でタスクに入る */
+function openAnzan(){saveS();var o=$('anzanBox');if(!o){o=document.createElement('div');o.id='anzanBox';
+  o.style.cssText='position:fixed;inset:0;z-index:50;background:var(--card);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)';
+  o.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 12px;border-bottom:1px solid var(--line)"><b>暗算</b><button onclick="closeAnzan()" style="min-height:40px">タスクログに戻る</button></div><iframe id="anzanFrame" allow="microphone; autoplay" style="flex:1;border:0;width:100%"></iframe>';
+  document.body.appendChild(o)}
+  $('anzanFrame').src='../anzan/index.html';o.style.display='flex'}
+function closeAnzan(){var o=$('anzanBox');if(o){o.style.display='none';$('anzanFrame').src='about:blank'}loadS();render()}
+window.addEventListener('storage',function(e){if(e.key===KEY){loadS();render()}});
+document.addEventListener('visibilitychange',function(){if(!document.hidden){loadS();render()}});
 </script>
 </body>
 </html>
