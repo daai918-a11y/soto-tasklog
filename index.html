@@ -153,12 +153,18 @@ loadS();DAY=today();window._today=DAY;render();setInterval(tick,1000);
 $('newTitle').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)addTask(false)});
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){})}
 /* 暗算アプリをこの画面の中で開く。同じ保存場所を使うので、終わった記録が自動でタスクに入る */
+/* 暗算アプリをこの画面の中で開く。同じ保存場所を使うので、終わった記録が自動でタスクに入る。
+   iPhoneでキーボードやマイクが不安定にならないよう、重ね表示（固定配置）はやめ、ふつうの画面として入れ替える */
+function fitAnzan(){var f=$('anzanFrame'),bar=$('anzanBar');if(!f)return;var vh=(window.visualViewport?window.visualViewport.height:window.innerHeight);f.style.height=Math.max(320,vh-(bar?bar.offsetHeight:0))+'px'}
 function openAnzan(){saveS();var o=$('anzanBox');if(!o){o=document.createElement('div');o.id='anzanBox';
-  o.style.cssText='position:fixed;inset:0;z-index:50;background:var(--card);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)';
-  o.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 12px;border-bottom:1px solid var(--line)"><b>暗算</b><button onclick="closeAnzan()" style="min-height:40px">タスクログに戻る</button></div><iframe id="anzanFrame" allow="microphone; autoplay" style="flex:1;border:0;width:100%"></iframe>';
+  o.innerHTML='<div id="anzanBar" style="display:flex;justify-content:space-between;align-items:center;padding:calc(6px + env(safe-area-inset-top)) 12px 6px;border-bottom:1px solid var(--line);background:var(--card)"><b>暗算</b><button onclick="closeAnzan()" style="min-height:40px">タスクログに戻る</button></div><iframe id="anzanFrame" allow="microphone *; autoplay *" style="display:block;border:0;width:100%"></iframe>';
   document.body.appendChild(o)}
-  $('anzanFrame').src='../anzan/index.html';o.style.display='flex'}
-function closeAnzan(){var o=$('anzanBox');if(o){o.style.display='none';$('anzanFrame').src='about:blank'}loadS();render()}
+  for(var c=document.body.children,k=0;k<c.length;k++){var el=c[k];if(el!==o&&el.tagName!=='SCRIPT'){el.dataset.hid=el.style.display||'-';el.style.display='none'}}
+  o.style.display='block';window.scrollTo(0,0);fitAnzan();$('anzanFrame').src='../anzan/index.html'}
+function closeAnzan(){var o=$('anzanBox');if(o){o.style.display='none';$('anzanFrame').src='about:blank'}
+  for(var c=document.body.children,k=0;k<c.length;k++){var el=c[k];if(el.dataset&&el.dataset.hid){el.style.display=el.dataset.hid==='-'?'':el.dataset.hid;delete el.dataset.hid}}
+  loadS();render()}
+window.addEventListener('resize',fitAnzan);if(window.visualViewport)window.visualViewport.addEventListener('resize',fitAnzan);
 window.addEventListener('storage',function(e){if(e.key===KEY){loadS();render()}});
 document.addEventListener('visibilitychange',function(){if(!document.hidden){loadS();render()}});
 </script>
