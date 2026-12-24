@@ -27,6 +27,16 @@
   main{padding:8px 10px;max-width:720px;margin:0 auto}
   .task{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:10px;margin:5px 0;padding:9px 10px}
   .task.done{opacity:.6}.task.running{outline:2px solid var(--run)}
+  /* 横スライドで削除 */
+  .swipe{position:relative;margin:5px 0}
+  .swipe .task{margin:0;position:relative;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  .swipe .trash{position:absolute;inset:0;border-radius:10px;background:#a33;color:#fff;font-weight:700;display:none;align-items:center;justify-content:space-between;padding:0 18px}
+  .swipe.sw .trash{display:flex}.swipe.sw.go .trash{background:var(--run)}.swipe.sw .task{opacity:1}
+  .swipe.back .task{transition:transform .18s ease-out}
+  #list{overflow-x:clip}
+  .undo{position:fixed;left:12px;right:12px;bottom:calc(118px + env(safe-area-inset-bottom));z-index:15;max-width:560px;margin:0 auto;background:#1f2933;color:#fff;border:1px solid #4a5763;border-radius:10px;padding:8px 8px 8px 14px;display:none;align-items:center;gap:10px}
+  .undo.on{display:flex}.undo span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .undo button{border:0;background:#fff;color:#1f2933;font-weight:700;padding:10px 14px}
   .btn{width:44px;height:44px;flex:none;border-radius:50%;border:2px solid var(--line);font-weight:700;padding:0}
   .task.running .btn{background:var(--run);border-color:var(--run);color:#fff}
   .info{flex:1;min-width:0}.title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -71,6 +81,7 @@
   <div class="row"><input type="text" id="newTitle" placeholder="タスクを追加" enterkeyhint="done"><input type="number" id="newEst" value="15" min="0" inputmode="numeric"><span style="font-size:13px;color:var(--sub)">分</span></div>
   <div class="row" style="justify-content:flex-end"><button onclick="addTask(true)">追加してすぐ開始</button><button class="primary" onclick="addTask(false)">追加</button></div>
 </footer>
+<div class="undo" id="undo" role="status"><span id="undoText"></span><button id="undoBtn" onpointerup="undoDelete()" onclick="undoDelete()">元に戻す</button></div>
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()"><div class="sheet" id="sheet"></div></div>
 <script>
 var KEY='sotoTasklog.v1', DAY0=270, WD=['日','月','火','水','木','金','土'];
@@ -106,7 +117,7 @@ function render(){
     if(done){var a=mins(t.s,t.e);meta=hm(t.s)+'–'+hm(t.e)+'・実績 <span class="'+(a>t.est?'over':'')+'">'+a+'分</span>／見積 '+t.est+'分'}
     else if(run)meta=hm(t.s)+' 開始・<span class="el" data-s="'+t.s+'" data-est="'+t.est+'"></span>';
     else if(fc.ends[t.id])meta+='・終了予定 '+hm(fc.ends[t.id]);
-    h+='<div class="task '+(done?'done ':'')+(run?'running':'')+'"><button class="btn" onclick="toggle('+t.id+')">'+(done?'✓':run?'■':'▶')+'</button><div class="info" onclick="edit('+t.id+')"><div class="title">'+esc(t.title)+'</div><div class="meta">'+meta+'</div>'+(t.memo?'<div class="meta">メモ：'+esc(t.memo)+'</div>':'')+'</div></div>'});
+    h+='<div class="swipe" data-id="'+t.id+'"><div class="trash"><span>削除</span><span>削除</span></div><div class="task '+(done?'done ':'')+(run?'running':'')+'"><button class="btn" onclick="toggle('+t.id+')">'+(done?'✓':run?'■':'▶')+'</button><div class="info" onclick="edit('+t.id+')"><div class="title">'+esc(t.title)+'</div><div class="meta">'+meta+'</div>'+(t.memo?'<div class="meta">メモ：'+esc(t.memo)+'</div>':'')+'</div></div></div>'});
   $('list').innerHTML=h||'<div class="note" style="text-align:center;padding:24px 0">タスクがありません。下の欄から追加してください。</div>';
   var names=Object.keys(S.names).sort(function(a,b){return S.names[b].n-S.names[a].n}).slice(0,24);
   $('chips').innerHTML=names.map(function(n,i){return '<button onclick="addNamed('+i+')">'+esc(n)+'</button>'}).join('')||'<span class="note">一度使った名前が、ここに並びます。</span>';
@@ -143,6 +154,27 @@ function saveEdit(id){var t=find(id),day=dayOf(id),s=$('eS').value,e=$('eN').val
   if(ns&&ne&&ne<ns){$('eMsg').textContent='終了時刻が開始時刻より前になっています。';$('eMsg').style.color='var(--run)';return}
   t.title=$('eT').value.trim()||t.title;t.est=Math.max(0,parseInt($('eE').value,10)||0);t.s=ns;t.e=ne;t.memo=$('eM').value.replace(/\s+/g,' ').trim().slice(0,300);saveS();closeModal();render()}
 function delTask(id){var d=dayOf(id);S.days[d]=S.days[d].filter(function(t){return t.id!==id});saveS();closeModal();render()}
+/* 横スライドで削除。消した1件は6秒だけ覚えておき、「元に戻す」で同じ位置に戻す */
+var SW=null,LAST=null,MUTE=0,UT=0;
+function showUndo(m,btn,ms){clearTimeout(UT);$('undoText').textContent=m;$('undoBtn').style.display=btn?'':'none';$('undo').classList.add('on');UT=setTimeout(function(){LAST=null;$('undo').classList.remove('on')},ms)}
+function swipeDelete(id){var d=dayOf(id);if(!d)return;var i=S.days[d].findIndex(function(t){return t.id===id}),t=S.days[d][i];
+  S.days[d].splice(i,1);LAST={t:t,d:d,i:i};saveS();render();showUndo('「'+t.title+'」を削除しました',true,6000)}
+function undoDelete(){if(!LAST)return;var l=LAST;LAST=null;MUTE=Date.now()+350;clearTimeout(UT);$('undo').classList.remove('on');
+  if(!find(l.t.id)){tasks(l.d).splice(l.i,0,l.t);saveS()}render()}
+function initSwipe(){var v=$('list');
+  function reset(w){w.classList.add('back');w.querySelector('.task').style.transform='';setTimeout(function(){w.classList.remove('sw','go','back')},190)}
+  v.addEventListener('pointerdown',function(e){if(SW||!e.isPrimary||e.button)return;var w=e.target.closest('.swipe');if(!w)return;
+    SW={w:w,id:+w.dataset.id,pid:e.pointerId,x:e.clientX,y:e.clientY,dx:0,on:false,box:w.offsetWidth}});
+  window.addEventListener('pointermove',function(e){if(!SW||e.pointerId!==SW.pid)return;var dx=e.clientX-SW.x,dy=e.clientY-SW.y;
+    if(!SW.on){if(Math.abs(dy)>10&&Math.abs(dy)>=Math.abs(dx)){SW=null;return}if(Math.abs(dx)<12||Math.abs(dx)<Math.abs(dy)*1.5)return;SW.on=true;SW.w.classList.add('sw')}
+    SW.dx=dx;SW.w.querySelector('.task').style.transform='translateX('+dx+'px)';SW.w.classList.toggle('go',Math.abs(dx)>SW.box*0.4)});
+  function end(e,ok){if(!SW||e.pointerId!==SW.pid)return;var s=SW;SW=null;if(!s.on)return;MUTE=Date.now()+350;
+    var t=find(s.id);if(!ok||!t||Math.abs(s.dx)<=s.box*0.4){reset(s.w);return}
+    if(t.s&&!t.e){reset(s.w);LAST=null;showUndo('実行中のタスクは、終了してから削除できます',false,3500);return}
+    swipeDelete(s.id)}
+  window.addEventListener('pointerup',function(e){end(e,true)});window.addEventListener('pointercancel',function(e){end(e,false)});
+  v.addEventListener('click',function(e){if(Date.now()<MUTE){e.stopPropagation();e.preventDefault()}},true)}
+initSwipe();
 function exportText(day){return tasks(day).filter(function(t){return t.s&&t.e&&t.e>t.s&&mins(t.s,t.e)>=1}).sort(function(a,b){return a.s-b.s}).map(function(t){return hm(t.s)+'-'+hm(t.e)+' '+t.title+(t.memo?' ｜'+t.memo:'')}).join('\n')}
 function openExport(){var txt=exportText(DAY);openModal('<h3>'+esc(devName())+' の書き出し（'+fmtDay(DAY)+'）</h3>'+(txt?'<div class="note">「コピー」を押し、Macのタスクログで同じ日を開いて「まとめて入力」に貼り付けます。1分未満の記録は入りません。ほかの機器でも同じ日に記録したときは、その機器からも書き出してください。</div><textarea id="xT" rows="9" readonly>'+esc(txt)+'</textarea><div class="btns"><button class="primary" onclick="copyText(\'xT\',true)">コピー</button><button onclick="closeModal()">閉じる</button></div><div class="note" id="xMsg"></div>':'<div class="note">この日には、終わった記録がありません。</div><div class="btns"><button onclick="closeModal()">閉じる</button></div>'))}
 function copyText(id,mark){var el=$(id),done=function(){$('xMsg').textContent='コピーしました。'+(mark?'この日は「書き出し済み」にしました。':'');if(mark){S.exported[DAY]=Date.now();saveS();render()}};
