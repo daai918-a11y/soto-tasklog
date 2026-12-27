@@ -79,11 +79,11 @@
   <div class="btns">
     <button onclick="openAnzan()">暗算をする（記録は自動でここに入ります）</button>
     <button class="primary" onclick="sendToMac()">家のMacへまとめて送る</button>
-    <button onclick="openExport()">この日だけ書き出す（コピー）</button>
+    <button onclick="openExport()">コピーして貼り付ける</button>
     <button onclick="openBackup()">控えを取る</button>
     <button onclick="setMac()">Macの名前</button>
   </div>
-  <div class="note">この画面は電波がなくても使えます。記録はこの機器の中に保存されます。家のWi-Fiにつながり、Macが起きているときに「家のMacへまとめて送る」を押すと、まだ送っていない日の記録がまとめて入ります。同じ記録を二度送っても、Macには一度しか入りません。</div>
+  <div class="note">この画面は電波がなくても使えます。記録はこの機器の中に保存されます。家のWi-Fiにつながり、Macが起きているときに「家のMacへまとめて送る」を押すと、まだ送っていない日の記録がまとめて入ります。うまくつながらないときや、自分で確かめてから入れたいときは「コピーして貼り付ける」を使います。同じ記録を二度入れても、Macには一度しか入りません。</div>
 </main>
 <footer>
   <div class="row"><button class="emobtn" aria-label="絵文字を選ぶ" onclick="openEmo('newTitle')">😀</button><input type="text" id="newTitle" placeholder="タスクを追加" enterkeyhint="done"><input type="number" id="newEst" value="15" min="0" inputmode="numeric"><span style="font-size:13px;color:var(--sub)">分</span></div>
@@ -184,9 +184,18 @@ function initSwipe(){var v=$('list');
   window.addEventListener('pointerup',function(e){end(e,true)});window.addEventListener('pointercancel',function(e){end(e,false)});
   v.addEventListener('click',function(e){if(Date.now()<MUTE){e.stopPropagation();e.preventDefault()}},true)}
 initSwipe();
-function exportText(day){return tasks(day).filter(function(t){return t.s&&t.e&&t.e>t.s&&mins(t.s,t.e)>=1}).sort(function(a,b){return a.s-b.s}).map(function(t){return hm(t.s)+'-'+hm(t.e)+' '+t.title+(t.memo?' ｜'+t.memo:'')}).join('\n')}
-function openExport(){var txt=exportText(DAY);openModal('<h3>'+esc(devName())+' の書き出し（'+fmtDay(DAY)+'）</h3>'+(txt?'<div class="note">「コピー」を押し、Macのタスクログで同じ日を開いて「まとめて入力」に貼り付けます。1分未満の記録は入りません。ほかの機器でも同じ日に記録したときは、その機器からも書き出してください。</div><textarea id="xT" rows="9" readonly>'+esc(txt)+'</textarea><div class="btns"><button class="primary" onclick="copyText(\'xT\',true)">コピー</button><button onclick="closeModal()">閉じる</button></div><div class="note" id="xMsg"></div>':'<div class="note">この日には、終わった記録がありません。</div><div class="btns"><button onclick="closeModal()">閉じる</button></div>'))}
-function copyText(id,mark){var el=$(id),done=function(){$('xMsg').textContent='コピーしました。'+(mark?'この日は「書き出し済み」にしました。':'');if(mark){S.exported[DAY]=Date.now();saveS();render()}};
+/* 日付の見出しつきの文にする。家のタスクログの「まとめて入力」が、見出しを見て日ごとに入れる */
+function doneTasks(day){return tasks(day).filter(function(t){return t.s&&t.e&&t.e>t.s&&mins(t.s,t.e)>=1})}
+function pasteText(list){var g={};list.forEach(function(t){var d=ymd(new Date(t.s-DAY0*60000));(g[d]||(g[d]=[])).push(t)});
+  return Object.keys(g).sort().map(function(d){return '【外用ログ '+d+'】\n'+g[d].sort(function(a,b){return a.s-b.s}).map(function(t){return hm(t.s)+'-'+hm(t.e)+' '+t.title.replace(/[｜|]/g,'／')+(t.memo?' ｜'+t.memo:'')}).join('\n')}).join('\n')}
+var XIDS=[];
+function openExport(one){var un=unsent(),all=[];Object.keys(un).forEach(function(d){all=all.concat(un[d])});var only=one||!all.length,list=only?doneTasks(DAY):all;
+  XIDS=list.map(function(t){return t.id});
+  openModal('<h3>コピーして貼り付ける</h3>'+(list.length?'<div class="note">'+(only?fmtDay(DAY)+' の記録 ':'まだ送っていない記録 '+Object.keys(un).length+'日分・')+list.length+'件です。1分未満の記録は入りません。</div><textarea id="xT" rows="8" readonly>'+esc(pasteText(list))+'</textarea><div class="btns"><button class="primary" onclick="copyText(\'xT\',true)">コピー</button>'+(!only&&doneTasks(DAY).length?'<button onclick="openExport(true)">'+fmtDay(DAY)+'だけにする</button>':'')+'<button onclick="closeModal()">閉じる</button></div><div class="note" id="xMsg"></div>':'<div class="note">終わった記録がありません。</div><div class="btns"><button onclick="closeModal()">閉じる</button></div>'))}
+function afterCopy(){S.sending={ids:XIDS,at:Date.now(),copy:1};saveS();
+  openModal('<h3>コピーしました</h3><div class="note">次に「タスクログを開く」を押します。開いた欄を長押しして「ペースト」を選び、「'+XIDS.length+'件を記録する」を押してください。日付は自動で分かれます。</div><div class="btns"><button class="primary" onclick="openTL()">タスクログを開く</button><button onclick="doneSending(true)">記録できた</button><button onclick="doneSending(false)">あとで</button></div>')}
+function openTL(){if(S.sending){S.sending.at=Date.now();saveS()}closeModal();location.href='http://'+macName()+':8765/#paste'}
+function copyText(id,mark){var el=$(id),done=function(){if(mark)afterCopy();else $('xMsg').textContent='コピーしました。'};
   var fb=function(){el.removeAttribute('readonly');el.select();el.setSelectionRange(0,99999);var ok=false;try{ok=document.execCommand('copy')}catch(e){}el.setAttribute('readonly','');if(ok)done();else $('xMsg').textContent='自動でコピーできませんでした。文字を長押しして、すべてを選択してコピーしてください。'};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(el.value).then(done,fb);else fb()}
 /* 家のMacへまとめて送る。送り先はMacのタスクログの /import。届いたかは本人が確かめて「送れた」を押す */
@@ -202,6 +211,7 @@ function sendToMac(){var un=unsent(),days={},ids=[];Object.keys(un).forEach(func
   S.sending={ids:ids,at:Date.now()};saveS();
   location.href='http://'+macName()+':8765/import#'+b64u(JSON.stringify({device:devName(),days:days}))}
 function checkSending(){if(!S.sending||Date.now()-S.sending.at<2000||$('modal').classList.contains('on'))return;var n=S.sending.ids.length;
+  if(S.sending.copy){openModal('<h3>貼り付けて記録できましたか？</h3><div class="note">タスクログに「'+n+'件を記録しました」（または「すでに入っている」）と出たら「記録できた」を押してください。「まだ」を押すと、未送信のまま残ります。</div><div class="btns"><button class="primary" onclick="doneSending(true)">記録できた</button><button onclick="doneSending(false)">まだ</button></div>');return}
   openModal('<h3>送れましたか？</h3><div class="note">Macの画面に「'+n+'件を記録しました」（または「すでに入っていた」）と出たら「送れた」を押してください。つながらなかったときは「送れなかった」を押すと、次にまた送れます。</div><div class="btns"><button class="primary" onclick="doneSending(true)">送れた</button><button onclick="doneSending(false)">送れなかった</button></div>')}
 function doneSending(ok){if(ok&&S.sending){S.sending.ids.forEach(function(id){var t=find(id);if(t)t.x=Date.now()})}delete S.sending;saveS();closeModal();render()}
 /* 絵文字えらび（家のタスクログと同じ一覧） */
