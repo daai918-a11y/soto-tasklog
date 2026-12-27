@@ -53,6 +53,12 @@
   .sheet h3{margin:0 0 10px}.field{margin:8px 0}.field label{display:block;font-size:13px;color:var(--sub);margin-bottom:3px}.field input{width:100%}
   .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   textarea{width:100%}
+  .emobtn{flex:none;width:44px;height:44px;padding:0;font-size:22px}
+  .emo{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:30}
+  .emo.on{display:flex}
+  .emo .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:4px}
+  .emo .grid button{height:44px;padding:0;font-size:26px;border:0}
+  .emo .g{font-size:13px;color:var(--sub);margin:12px 2px 4px}
 </style>
 </head>
 <body>
@@ -72,17 +78,20 @@
   <div class="chips" id="chips"></div>
   <div class="btns">
     <button onclick="openAnzan()">暗算をする（記録は自動でここに入ります）</button>
-    <button class="primary" onclick="openExport()">家のタスクログへ書き出す</button>
+    <button class="primary" onclick="sendToMac()">家のMacへまとめて送る</button>
+    <button onclick="openExport()">この日だけ書き出す（コピー）</button>
     <button onclick="openBackup()">控えを取る</button>
+    <button onclick="setMac()">Macの名前</button>
   </div>
-  <div class="note">この画面は電波がなくても使えます。記録はこの機器の中に保存されます。家に戻ったら「書き出す」でコピーし、Macのタスクログの「まとめて入力」に貼り付けます。</div>
+  <div class="note">この画面は電波がなくても使えます。記録はこの機器の中に保存されます。家のWi-Fiにつながり、Macが起きているときに「家のMacへまとめて送る」を押すと、まだ送っていない日の記録がまとめて入ります。同じ記録を二度送っても、Macには一度しか入りません。</div>
 </main>
 <footer>
-  <div class="row"><input type="text" id="newTitle" placeholder="タスクを追加" enterkeyhint="done"><input type="number" id="newEst" value="15" min="0" inputmode="numeric"><span style="font-size:13px;color:var(--sub)">分</span></div>
+  <div class="row"><button class="emobtn" aria-label="絵文字を選ぶ" onclick="openEmo('newTitle')">😀</button><input type="text" id="newTitle" placeholder="タスクを追加" enterkeyhint="done"><input type="number" id="newEst" value="15" min="0" inputmode="numeric"><span style="font-size:13px;color:var(--sub)">分</span></div>
   <div class="row" style="justify-content:flex-end"><button onclick="addTask(true)">追加してすぐ開始</button><button class="primary" onclick="addTask(false)">追加</button></div>
 </footer>
 <div class="undo" id="undo" role="status"><span id="undoText"></span><button id="undoBtn" onpointerup="undoDelete()" onclick="undoDelete()">元に戻す</button></div>
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()"><div class="sheet" id="sheet"></div></div>
+<div class="emo" id="emo" onclick="if(event.target===this)closeEmo()"><div class="sheet" id="emoSheet"></div></div>
 <script>
 var KEY='sotoTasklog.v1', DAY0=270, WD=['日','月','火','水','木','金','土'];
 var S={days:{},names:{},exported:{},seq:1}, MEM=false, DAY=null;
@@ -122,9 +131,9 @@ function render(){
   var names=Object.keys(S.names).sort(function(a,b){return S.names[b].n-S.names[a].n}).slice(0,24);
   $('chips').innerHTML=names.map(function(n,i){return '<button onclick="addNamed('+i+')">'+esc(n)+'</button>'}).join('')||'<span class="note">一度使った名前が、ここに並びます。</span>';
   window._names=names;
-  var pendLabel=devName();var pend=Object.keys(S.days).filter(function(d){return d<today()&&!S.exported[d]&&S.days[d].some(function(t){return t.e})}).sort();
+  var un=unsent(),pend=Object.keys(un).sort(),cnt=0;pend.forEach(function(d){cnt+=un[d].length});
   $('pending').innerHTML=(MEM?'<div class="banner" style="color:var(--run)">この機器では保存ができない設定になっています。画面を閉じると記録が消えます。</div>':'')+
-    (pend.length?'<div class="banner">'+esc(pendLabel)+' に、まだ書き出していない日が '+pend.length+'日 あります：'+pend.map(function(d){return '<button onclick="DAY=\''+d+'\';render()">'+fmtDay(d)+'</button>'}).join(' ')+'</div>':'');
+    (cnt?'<div class="banner">'+esc(devName())+' に、まだMacへ送っていない記録が '+pend.length+'日分・'+cnt+'件 あります：'+pend.map(function(d){return '<button onclick="DAY=\''+d+'\';render()">'+fmtDay(d)+'</button>'}).join(' ')+'</div>':'');
   tick()}
 function tick(){$('clock').textContent=hm(Date.now());var fc=forecast();$('remain').textContent=fc.rem;$('finish').textContent=fc.fin?hm(fc.fin):'--:--';
   var r=running();if(r){$('runbar').classList.add('on');$('runTitle').textContent=r.title;$('runEl').textContent=mins(r.s,Date.now())+'分／'+r.est+'分'}else $('runbar').classList.remove('on');
@@ -145,7 +154,7 @@ function shiftDay(n){DAY=addDays(DAY,n);render()} function goToday(){DAY=today()
 function openModal(h){$('sheet').innerHTML=h;$('modal').classList.add('on')} function closeModal(){$('modal').classList.remove('on')}
 function dayOf(id){for(var d in S.days)if(S.days[d].some(function(t){return t.id===id}))return d}
 function toMs(day,hhmm){var p=hhmm.split(':'),m=(+p[0])*60+(+p[1]);var d=new Date((m<DAY0?addDays(day,1):day)+'T00:00:00');d.setHours(+p[0],+p[1],0,0);return d.getTime()}
-function edit(id){var t=find(id);openModal('<h3>タスクの編集</h3><div class="field"><label>名前</label><input type="text" id="eT" value="'+esc(t.title)+'"></div>'+
+function edit(id){var t=find(id);openModal('<h3>タスクの編集</h3><div class="field"><label>名前</label><div class="row"><button class="emobtn" aria-label="絵文字を選ぶ" onclick="openEmo(\'eT\')">😀</button><input type="text" id="eT" value="'+esc(t.title)+'" style="flex:1;min-width:0"></div></div>'+
   '<div class="row"><div class="field" style="flex:1"><label>見積（分）</label><input type="number" id="eE" value="'+t.est+'" inputmode="numeric"></div>'+
   '<div class="field" style="flex:1"><label>開始</label><input type="time" id="eS" value="'+(t.s?hm(t.s):'')+'"></div><div class="field" style="flex:1"><label>終了</label><input type="time" id="eN" value="'+(t.e?hm(t.e):'')+'"></div></div>'+
   '<div class="field"><label>メモ</label><input type="text" id="eM" value="'+esc(t.memo||'')+'"></div>'+
@@ -180,8 +189,40 @@ function openExport(){var txt=exportText(DAY);openModal('<h3>'+esc(devName())+' 
 function copyText(id,mark){var el=$(id),done=function(){$('xMsg').textContent='コピーしました。'+(mark?'この日は「書き出し済み」にしました。':'');if(mark){S.exported[DAY]=Date.now();saveS();render()}};
   var fb=function(){el.removeAttribute('readonly');el.select();el.setSelectionRange(0,99999);var ok=false;try{ok=document.execCommand('copy')}catch(e){}el.setAttribute('readonly','');if(ok)done();else $('xMsg').textContent='自動でコピーできませんでした。文字を長押しして、すべてを選択してコピーしてください。'};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(el.value).then(done,fb);else fb()}
+/* 家のMacへまとめて送る。送り先はMacのタスクログの /import。届いたかは本人が確かめて「送れた」を押す */
+var MACDEF='DaisukenoMacBook-Pro.local';
+function ts(ms){return ymd(new Date(ms))+' '+hm(ms)}
+/* コピーで書き出した日は、そのとき終わっていた記録だけを「済み」とみなす */
+function unsent(){var out={};Object.keys(S.days).forEach(function(d){var a=S.days[d].filter(function(t){return t.s&&t.e&&t.e>t.s&&mins(t.s,t.e)>=1&&!t.x&&!(S.exported[d]&&t.e<=S.exported[d])}).sort(function(a,b){return a.s-b.s});if(a.length)out[d]=a});return out}
+function macName(){return S.mac||MACDEF}
+function setMac(){var n=prompt('Macの名前またはIPアドレス（ふつうは変えなくてかまいません）',macName());if(n&&n.trim()){S.mac=n.trim().replace(/^https?:\/\//,'').replace(/[:\/].*$/,'');saveS()}}
+function b64u(str){var b=new TextEncoder().encode(str),s='';for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function sendToMac(){var un=unsent(),days={},ids=[];Object.keys(un).forEach(function(d){days[d]=un[d].map(function(t){ids.push(t.id);return {title:t.title,s:ts(t.s),e:ts(t.e),memo:t.memo||''}})});
+  if(!ids.length){openModal('<h3>家のMacへ送る</h3><div class="note">まだ送っていない記録はありません。終わったタスク（1分以上）だけが送られます。</div><div class="btns"><button onclick="closeModal()">閉じる</button></div>');return}
+  S.sending={ids:ids,at:Date.now()};saveS();
+  location.href='http://'+macName()+':8765/import#'+b64u(JSON.stringify({device:devName(),days:days}))}
+function checkSending(){if(!S.sending||Date.now()-S.sending.at<2000||$('modal').classList.contains('on'))return;var n=S.sending.ids.length;
+  openModal('<h3>送れましたか？</h3><div class="note">Macの画面に「'+n+'件を記録しました」（または「すでに入っていた」）と出たら「送れた」を押してください。つながらなかったときは「送れなかった」を押すと、次にまた送れます。</div><div class="btns"><button class="primary" onclick="doneSending(true)">送れた</button><button onclick="doneSending(false)">送れなかった</button></div>')}
+function doneSending(ok){if(ok&&S.sending){S.sending.ids.forEach(function(id){var t=find(id);if(t)t.x=Date.now()})}delete S.sending;saveS();closeModal();render()}
+/* 絵文字えらび（家のタスクログと同じ一覧） */
+var EMO=[['運動・健康','🧘 🏃 🚶 💪 🤸 🥋 🚴 🏊 🌬️ ❤️ 💊 🩺 🦷 😴 🛌'],['朝と夜・身支度','🌅 ☀️ 🌙 🛀 🚿 🪥 🧼 👕 👔 🪒'],
+  ['食事','🍽️ 🍚 🍳 🥗 🍱 🍜 🐟 🍎 ☕ 🍵 💧'],['学習・頭の体操','🧠 📚 📖 ✏️ 📝 🔤 🔢 🧮 📊 🎓 🗣️ 🎧 🇬🇧 🇫🇷 🇨🇳 🇹🇭'],
+  ['家のこと','🏠 🧹 🧺 🗑️ 🛏️ 🛒 🔧 💡 🐾 👨‍👩‍👧'],['仕事・庭','💼 🌳 🌿 ✂️ 🪴 🌸 🪵 🚜 📞 📧 💻 📱 🤖 💰 🧾 📄'],
+  ['移動・楽しみ','🚗 🚃 🚌 ✈️ 🚢 📷 🎬 🎵 🎮 ⛩️ 🙏 🎁'],['目印','⭐ 🔥 ❗ ✅ ⏰ 📌 🔷 🟩 🟦 🟨 🟧']];
+var LEAD=/^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)\s*/u,EMOT=null;
+function bare(x){return String(x||'').trim().replace(LEAD,'').trim()}
+function recentEmo(){try{var a=JSON.parse(localStorage.getItem('sotoTasklog.emoji')||'[]');return Array.isArray(a)?a.filter(function(x){return typeof x==='string'}).slice(0,12):[]}catch(e){return []}}
+function openEmo(id){EMOT=id;var rc=recentEmo(),grid=function(a){return '<div class="grid">'+a.map(function(x){return '<button aria-label="'+esc(x)+'" onclick="pickEmo(this.textContent)">'+esc(x)+'</button>'}).join('')+'</div>'};
+  $('emoSheet').innerHTML='<div class="row" style="justify-content:space-between"><b>絵文字を選ぶ</b><button onclick="closeEmo()">閉じる</button></div><div class="note">名前の先頭に付きます。先頭にもう絵文字があるときは、置き換わります。</div>'+
+    (LEAD.test($(id).value.trim())?'<div class="btns" style="margin-top:4px"><button onclick="pickEmo(\'\')">先頭の絵文字を外す</button></div>':'')+
+    (rc.length?'<div class="g">最近使ったもの</div>'+grid(rc):'')+EMO.map(function(g){return '<div class="g">'+g[0]+'</div>'+grid(g[1].split(' '))}).join('');
+  $('emoSheet').scrollTop=0;$('emo').classList.add('on');if(document.activeElement&&document.activeElement.blur)document.activeElement.blur()}
+function closeEmo(){$('emo').classList.remove('on')}
+function pickEmo(x){var el=$(EMOT);closeEmo();if(!el)return;el.value=x+bare(el.value);
+  if(x)try{localStorage.setItem('sotoTasklog.emoji',JSON.stringify([x].concat(recentEmo().filter(function(y){return y!==x})).slice(0,12)))}catch(e){}}
 function openBackup(){openModal('<h3>控えを取る</h3><div class="note">この機器の中の全記録です。コピーしてメモなどに貼っておくと、機器を替えるときの控えになります。</div><textarea id="bT" rows="8" readonly>'+esc(JSON.stringify(S))+'</textarea><div class="btns"><button class="primary" onclick="copyText(\'bT\',false)">コピー</button><button onclick="closeModal()">閉じる</button></div><div class="note" id="xMsg"></div>')}
-loadS();DAY=today();window._today=DAY;render();setInterval(tick,1000);
+loadS();DAY=today();window._today=DAY;render();setInterval(tick,1000);setTimeout(checkSending,800);
+window.addEventListener('pageshow',function(){setTimeout(checkSending,800)});
 $('newTitle').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)addTask(false)});
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){})}
 /* 暗算アプリをこの画面の中で開く。同じ保存場所を使うので、終わった記録が自動でタスクに入る */
@@ -198,7 +239,7 @@ function closeAnzan(){var o=$('anzanBox');if(o){o.style.display='none';$('anzanF
   loadS();render()}
 window.addEventListener('resize',fitAnzan);if(window.visualViewport)window.visualViewport.addEventListener('resize',fitAnzan);
 window.addEventListener('storage',function(e){if(e.key===KEY){loadS();render()}});
-document.addEventListener('visibilitychange',function(){if(!document.hidden){loadS();render()}});
+document.addEventListener('visibilitychange',function(){if(!document.hidden){loadS();render();setTimeout(checkSending,800)}});
 </script>
 </body>
 </html>
